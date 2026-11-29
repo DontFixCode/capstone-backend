@@ -133,6 +133,25 @@ def marginal_transfer_probability_bounds(
     return certain / total, possible / total
 
 
+def marginal_transfer_probability_estimate(
+    slack_seconds: float,
+    front_errors: Sequence[tuple[float, float]],
+    next_errors: Sequence[tuple[float, float]],
+) -> float | None:
+    """하한·상한 사이의 확률 하나: 표본마다 오차 범위의 가운데 값을 그 표본의 오차로 보고 센 비율.
+
+    도착 시각을 앞뒤 조회 사이의 범위로만 아는 표본에 '범위 안에서 고르게 도착한다'는 가정을 더한 값이다. 앞 가운데_i −
+    다음 가운데_j ≤ m이면 앞 하한_i − 다음 상한_j ≤ m이고, 앞 상한_i − 다음 하한_j ≤ m이면 앞 가운데_i − 다음 가운데_j ≤ m이므로
+    값은 항상 marginal_transfer_probability_bounds의 하한 이상 상한 이하다. 점 시각 표본만 있으면 하한·상한과 같다.
+    어느 쪽이든 표본이 없으면 None이다.
+    """
+    if not front_errors or not next_errors:
+        return None
+    front_middles = sorted((lower + upper) / 2 for lower, upper in front_errors)
+    connected = sum(bisect_right(front_middles, slack_seconds + (lower + upper) / 2) for lower, upper in next_errors)
+    return connected / (len(front_errors) * len(next_errors))
+
+
 def select_error_pairs(
     samples: Iterable[TransferErrorSample],
     *,

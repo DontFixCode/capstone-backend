@@ -399,7 +399,8 @@ class CandidateProvenance(FrozenSchema):
 class TransferProbability(FrozenSchema):
     """환승 하나의 확률과 근거. 단계 순서는 짝 표본(paired_ecdf) → 단일 차량 오차 결합(marginal_ecdf) → 없음(None)이다.
 
-    probability는 marginal_ecdf일 때 범위의 하한이다. probability_range는 (하한, 상한)이며 paired_ecdf는 두 값이 같다.
+    probability는 확률 하나다. marginal_ecdf일 때는 표본마다 오차 범위의 가운데 값으로 센 값(2026-11-29부터, 그 전에는
+    하한)이며 항상 probability_range 안에 있다. probability_range는 (하한, 상한)이며 paired_ecdf는 두 값이 같다.
     sample_counts는 선정한 표본 수다(paired: 짝 표본, front·next: 앞 차량·다음 차량의 단일 차량 표본).
     """
 

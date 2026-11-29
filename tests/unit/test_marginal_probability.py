@@ -20,6 +20,7 @@ from app.modules.evaluation import samples as sample_rules  # noqa: E402
 from app.modules.evaluation import service  # noqa: E402
 from app.modules.evaluation.probability import (  # noqa: E402
     marginal_transfer_probability_bounds,
+    marginal_transfer_probability_estimate,
     select_marginal_errors,
 )
 from app.modules.evaluation.schemas import (  # noqa: E402
@@ -102,6 +103,32 @@ class BoundsTest(unittest.TestCase):
     def test_no_samples_give_no_bounds(self):
         self.assertIsNone(marginal_transfer_probability_bounds(120, [], [(0, 0)]))
         self.assertIsNone(marginal_transfer_probability_bounds(120, [(0, 0)], []))
+        self.assertIsNone(marginal_transfer_probability_estimate(120, [], [(0, 0)]))
+        self.assertIsNone(marginal_transfer_probability_estimate(120, [(0, 0)], []))
+
+    def test_estimate_counts_range_midpoints(self):
+        """앞 가운데 30·130·180초, 다음 가운데 0·120초, 여유 130초 → 180 − 0만 빼고 6개 중 5개."""
+        front = [(0, 60), (60, 200), (180, 180)]
+        following = [(-30, 30), (100, 140)]
+        expected = sum(f - n <= 130 for f in (30, 130, 180) for n in (0, 120)) / 6
+        self.assertEqual(expected, 5 / 6)
+        self.assertEqual(marginal_transfer_probability_estimate(130, front, following), expected)
+        self.assertEqual(marginal_transfer_probability_bounds(130, front, following), (4 / 6, 5 / 6))
+        self.assertEqual(marginal_transfer_probability_estimate(120, front, following), 4 / 6,
+                         "여유 120초면 130 − 0도 빠져 4개")
+
+    def test_estimate_lies_between_the_bounds(self):
+        front = [(0, 60), (60, 200), (180, 180), (-40, 90), (300, 420)]
+        following = [(-30, 30), (100, 140), (0, 0), (-90, -10)]
+        for slack in range(-500, 501, 10):
+            lower, upper = marginal_transfer_probability_bounds(slack, front, following)
+            estimate = marginal_transfer_probability_estimate(slack, front, following)
+            self.assertTrue(lower <= estimate <= upper, (slack, lower, estimate, upper))
+        points = [(value, value) for value in (-90, 0, 45, 130)]
+        for slack in (-100, 0, 60, 200):
+            self.assertEqual(marginal_transfer_probability_estimate(slack, points, points),
+                             marginal_transfer_probability_bounds(slack, points, points)[0],
+                             "점 시각 표본만 있으면 하한과 같다")
 
 
 class SelectionTest(unittest.TestCase):
@@ -210,13 +237,14 @@ class StageSelectionTest(unittest.TestCase):
                          ("marginal_ecdf", 5 / 6, (5 / 6, 5 / 6)))
         self.assertEqual(detail.sample_counts, {"paired": 0, "front": 3, "next": 2})
 
-    def test_bounded_samples_put_the_lower_bound_in_probability(self):
+    def test_bounded_samples_put_the_midpoint_estimate_in_probability(self):
         cfg = base.config(**{**MARGINAL, "eval_min_marginal_samples": 2})
         rows = [sample(1, 0, 60), sample(2, 60, 200), sample(3, 180),
                 sample(11, -30, 30, bucket="300-600"), sample(12, 100, 140, bucket="300-600")]
-        detail = self.decide(cfg, following=eta(horizon=450), eta_samples=rows)
-        self.assertEqual((detail.probability, detail.probability_range), (4 / 6, (4 / 6, 5 / 6)),
-                         "기존 probability 필드에는 하한을 넣는다")
+        # 여유 130초: 하한 4/6, 상한 5/6, 가운데 값으로 세면 5/6(BoundsTest.test_estimate_counts_range_midpoints).
+        detail = self.decide(cfg, following=eta(horizon=450), eta_samples=rows, slack=130.0)
+        self.assertEqual((detail.probability, detail.probability_range), (5 / 6, (4 / 6, 5 / 6)),
+                         "probability에는 도착 범위의 가운데 값으로 센 확률 하나를 넣고 범위는 근거로 남긴다")
 
     def test_insufficient_samples_give_null_and_a_reason(self):
         cfg = base.config(**MARGINAL)  # 최소 3개
@@ -386,7 +414,8 @@ class EvaluationFlowTest(unittest.TestCase):
         for item, row, transfer in timed:
             detail = item.transfer_probability_details[transfer["transfer_index"] - 1]
             self.assertEqual(transfer["probability_source"], "marginal_ecdf")
-            self.assertEqual(transfer["probability"], transfer["probability_range"][0])
+            lower, upper = transfer["probability_range"]
+            self.assertTrue(lower <= transfer["probability"] <= upper, "확률 하나는 저장한 [하한, 상한] 안에 있다")
             self.assertEqual(transfer["probability_range"], list(detail.probability_range))
             self.assertEqual(transfer["probability_sample_counts"], {"paired": 0, "front": 5, "next": 5})
             self.assertIn("transfer_probability_by_marginal_errors", transfer["reason"])
@@ -401,9 +430,11 @@ class EvaluationFlowTest(unittest.TestCase):
 
         item, row, transfer = timed[0]
         shown = views.evaluation_view(row)["transfers"][transfer["transfer_index"] - 1]
-        self.assertEqual((shown["probabilitySource"], shown["probabilityRange"], shown["probabilitySampleCounts"]),
+        self.assertEqual((shown["probabilitySource"], shown["probabilityBounds"], shown["probabilitySampleCounts"]),
                          ("marginal_ecdf", transfer["probability_range"], {"paired": 0, "front": 5, "next": 5}))
-        self.assertEqual(shown["probability"], shown["probabilityRange"][0])
+        self.assertEqual((shown["probability"], shown["probabilityRange"]),
+                         (transfer["probability"], [transfer["probability"]] * 2),
+                         "앱이 범위 대신 확률 하나를 보이도록 probabilityRange는 같은 값 두 개")
         self.assertIn("transfer_probability_by_marginal_errors", shown["reasonCodes"])
 
         candidate = {**row, "id": "c1", "search_id": "s1", "evaluated_at": NOW}
@@ -427,7 +458,8 @@ class EvaluationFlowTest(unittest.TestCase):
         for record in records:
             context = record.probability_context
             self.assertEqual(context["probability_source"], "marginal_ecdf")
-            self.assertEqual(record.predicted_probability, context["probability_range"][0])
+            lower, upper = context["probability_range"]
+            self.assertTrue(lower <= record.predicted_probability <= upper)
             self.assertEqual(context["probability_sample_counts"], {"paired": 0, "front": 5, "next": 5})
             self.assertIsNone(context["reason"])
             self.assertEqual(context["sample_count"], 0, "기존 값(짝 표본 수)은 그대로다")
@@ -443,6 +475,37 @@ class EvaluationFlowTest(unittest.TestCase):
                              (None, None, None))
             self.assertIn("marginal_error_samples_insufficient", transfer["reason"])
         self.assertTrue(all("transfer_probability_unavailable" in item.reason_codes for item in items))
+
+
+class ResponseFieldsTest(unittest.TestCase):
+    """앱은 probabilityRange의 두 값이 다르면 범위('50%~90%')로 표시한다. 응답은 확률 하나만 보이게 한다."""
+
+    def test_probability_fields(self):
+        self.assertEqual(views.probability_fields(0.7, "marginal_ecdf", [0.5, 0.9]),
+                         {"probability": 0.7, "probabilitySource": "marginal_ecdf", "probabilityRange": [0.7, 0.7],
+                          "probabilityBounds": [0.5, 0.9]})
+        self.assertEqual(views.probability_fields(None, None, None),
+                         {"probability": None, "probabilitySource": None, "probabilityRange": None,
+                          "probabilityBounds": None})
+        self.assertEqual(views.probability_fields(0.0, "paired_ecdf", [0.0, 0.0])["probabilityRange"], [0.0, 0.0],
+                         "0도 확률이다")
+
+    def test_proposed_route_and_saved_prediction_use_the_same_fields(self):
+        from app.modules.journeys import service as journey_service
+
+        stored = {"candidate_id": "c1", "evaluation": {"transfers": [
+            {"transfer_index": 1, "probability": 0.7, "probability_source": "marginal_ecdf",
+             "probability_range": [0.5, 0.9], "slack_seconds": 120.0}]}}
+        transfer = journey_service.proposed_route_view(stored)["evaluation"]["transfers"][0]
+        self.assertEqual((transfer["probability"], transfer["probabilityRange"], transfer["probabilityBounds"],
+                          transfer["slackSeconds"]), (0.7, [0.7, 0.7], [0.5, 0.9], 120.0))
+        self.assertEqual(stored["evaluation"]["transfers"][0]["probability_range"], [0.5, 0.9], "저장 값은 바꾸지 않는다")
+        rows = [{"snapshot": {"snapshot_key": "k1", "selection_version": 1, "transfer_index": 1,
+                              "predicted_probability": 0.7, "probability_source": "marginal_ecdf",
+                              "probability_range": [0.5, 0.9]}, "effective": None, "fixed_at": NOW}]
+        prediction = journey_service.transfer_results_view(rows)[0]["prediction"]
+        self.assertEqual((prediction["probability"], prediction["probabilityRange"], prediction["probabilityBounds"]),
+                         (0.7, [0.7, 0.7], [0.5, 0.9]))
 
 
 if __name__ == "__main__":

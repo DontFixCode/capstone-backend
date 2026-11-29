@@ -25,6 +25,18 @@ BLOCKING_CONNECTION_STATUSES = ("confirmed_infeasible", "negative_slack")
 HEADWAY_ESTIMATE = "headway_estimate"
 
 
+def probability_fields(probability: Any, source: Any, stored_range: Any) -> dict[str, Any]:
+    """환승 확률의 응답 필드. 앱은 probabilityRange의 두 값이 다르면 범위로 표시하므로 확률 하나만 보이게 한다.
+
+    - probability: 확률 하나(marginal_ecdf는 도착 범위의 가운데 값으로 센 값, 2026-11-29 전에 저장한 값은 하한).
+    - probabilityRange: [probability, probability]. 앱 호환용이며 확률이 없으면 null이다.
+    - probabilityBounds: 저장한 [하한, 상한](근거). paired_ecdf는 두 값이 같다.
+    """
+    single = [probability, probability] if probability is not None else None
+    return {"probability": probability, "probabilitySource": source, "probabilityRange": single,
+            "probabilityBounds": stored_range}
+
+
 def _sid(value: Any) -> str | None:
     return None if value is None else str(value)
 
@@ -119,10 +131,9 @@ def evaluation_view(row: dict[str, Any]) -> dict[str, Any]:
             # 여유시간 등급(missed/tight/moderate/comfortable, 경계 설정이 없거나 시각 미확인이면 null)과, 여유에 제공처
             # 예측이 아닌 ETA가 들어갔는지. 확률이 없어도 시간이 계산된 환승마다 준다.
             "slackGrade": t.get("slack_grade"), "slackEstimated": t.get("slack_estimated"),
-            "status": t.get("status"), "probability": t.get("probability"),
+            "status": t.get("status"),
             # 확률의 근거: paired_ecdf(짝지은 두 차량의 판정 표본) / marginal_ecdf(단일 차량 오차 결합) / null(확률 없음).
-            # probabilityRange는 [하한, 상한]이고 marginal_ecdf면 probability는 하한이다.
-            "probabilitySource": t.get("probability_source"), "probabilityRange": t.get("probability_range"),
+            **probability_fields(t.get("probability"), t.get("probability_source"), t.get("probability_range")),
             "probabilitySampleCounts": t.get("probability_sample_counts") or {},
             "reasonCodes": t.get("reason") or [],
         } for t in ev.get("transfers") or []],

@@ -1191,7 +1191,8 @@ def evaluation_snapshots(journey_id: UUID, candidate: dict[str, Any], *, selecti
             "static_route_key": candidate["static_route_key"], "option_key": candidate["option_key"],
             "sample_id": transfer.get("sample_id"), "sample_reason": transfer.get("sample_reason"),
             "predicted_probability": transfer.get("probability"), "slack_seconds": transfer.get("slack_seconds"),
-            # 확률의 근거(paired_ecdf / marginal_ecdf / None)와 범위. marginal_ecdf면 predicted_probability는 하한이다.
+            # 확률의 근거(paired_ecdf / marginal_ecdf / None)와 범위. marginal_ecdf면 predicted_probability는 도착 범위의
+            # 가운데 값으로 센 확률이다(2026-11-29 전에 고정한 값은 하한).
             "probability_source": transfer.get("probability_source"),
             "probability_range": transfer.get("probability_range"),
             "probability_sample_counts": transfer.get("probability_sample_counts") or {},

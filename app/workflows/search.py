@@ -1033,7 +1033,8 @@ def transfer_summary(evaluated: EvaluatedCandidate, transfer_index: int,
         "status": connection.status if connection else None,
         "probability": evaluated.transfer_probabilities[t - 1] if t - 1 < len(evaluated.transfer_probabilities)
         else None,
-        # 확률의 근거(paired_ecdf / marginal_ecdf / None), 범위 [하한, 상한], 선정한 표본 수. marginal_ecdf면 probability는 하한이다.
+        # 확률의 근거(paired_ecdf / marginal_ecdf / None), 범위 [하한, 상한], 선정한 표본 수. marginal_ecdf면 probability는
+        # 도착 범위의 가운데 값으로 센 확률이다(2026-11-29 전에 저장한 값은 하한).
         "probability_source": detail.source if detail else None,
         "probability_range": list(detail.probability_range) if detail and detail.probability_range else None,
         "probability_sample_counts": dict(detail.sample_counts) if detail else {},

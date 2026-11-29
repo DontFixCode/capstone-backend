@@ -18,10 +18,14 @@
 | `slackGrade` | `missed`(여유 < 0) / `tight`(0 이상 하한 미만) / `moderate`(하한 이상 상한 미만) / `comfortable`(상한 이상) / `null`(시각 미확인 또는 경계 설정 없음) |
 | `slackEstimated` | 앞 차량 하차 ETA·다음 차량 승차 ETA 중 하나라도 제공처 예측이 아니면 `true`, 여유를 계산하지 못했으면 `null` |
 | `probabilitySource` | `paired_ecdf`(짝 표본) / `marginal_ecdf`(단일 차량 오차 결합) / `null`(확률 없음) |
-| `probabilityRange` | `[하한, 상한]` 또는 `null`. `paired_ecdf`는 두 값이 같다 |
+| `probabilityRange` | `[probability, probability]` 또는 `null`. 앱이 두 값이 다르면 범위로 표시해서, 확률 하나만 보이게 같은 값을 넣는다(2026-11-29부터) |
+| `probabilityBounds` | `[하한, 상한]` 또는 `null`. `paired_ecdf`는 두 값이 같다(2026-11-29 전에는 이 값이 `probabilityRange`였다) |
 | `probabilitySampleCounts` | 선정한 표본 수. `paired`(짝 표본), `front`·`next`(앞·다음 차량의 단일 차량 표본) |
 
-- `probability`는 `marginal_ecdf`일 때 범위의 **하한**이다.
+- `probability`는 확률 하나다. `marginal_ecdf`일 때는 표본마다 도착 범위의 가운데 값으로 센 값이고 항상 하한 이상 상한
+  이하다(아래 '확률 계산'). 2026-11-29 전에 저장한 검색 후보·예측 스냅샷의 값은 하한이다.
+- 저장 값(후보 `evaluation` JSON, `evaluation_snapshot`, `transfer_samples.probability_context`)의 `probability_range`는 그대로
+  `[하한, 상한]`이다. 응답에서만 `probabilityBounds`로 이름을 바꿔 내보낸다.
 - 사유 코드가 환승의 `reasonCodes`와 후보의 `evaluation.reasonCodes`에 들어간다.
   - `transfer_probability_by_marginal_errors`: 단일 차량 오차 결합으로 확률을 냈다.
   - `marginal_error_samples_insufficient`: 앞 또는 다음 차량의 표본이 최소 수에 못 미친다.
@@ -44,6 +48,9 @@
    - 여유 m에 대해, 앞 표본 i와 다음 표본 j의 모든 조합에서
      - 하한 = (앞 오차 상한ᵢ − 다음 오차 하한ⱼ ≤ m 인 조합 수) ÷ 전체 조합 수
      - 상한 = (앞 오차 하한ᵢ − 다음 오차 상한ⱼ ≤ m 인 조합 수) ÷ 전체 조합 수
+   - 확률 하나(`probability`) = (앞 가운데ᵢ − 다음 가운데ⱼ ≤ m 인 조합 수) ÷ 전체 조합 수. 가운데는 오차 범위의
+     (하한 + 상한) ÷ 2다. 도착 시각을 앞뒤 조회 사이의 범위로만 아는 표본에 "범위 안에서 고르게 도착한다"는 가정을 더한
+     값이라, 표본마다 최대 범위 폭의 절반만큼 오차가 섞인다. 점 시각 표본만 있으면 하한·상한과 같다.
    - 예: 앞 오차 0·60·180초, 다음 오차 0·120초, m = 120초이면 6개 조합 중 5개가 연결되어 5/6이다.
    - 두 차량의 오차가 서로 독립이라는 가정 아래의 값이다.
    - **근사**(`BACKEND_EVAL_MARGINAL_APPROXIMATE_SOURCES`, 기본 없음): 오차 표본은 제공처 예측(`provider`)에만 쌓인다.

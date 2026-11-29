@@ -176,7 +176,8 @@ def build_sample_records(
                 "sample_policy_version": policy.sample_policy_version,
                 "cohort_key": cohort,
                 "reason": None if probability is not None else "transfer_probability_unavailable",
-                # 확률의 근거(paired_ecdf / marginal_ecdf / None). marginal_ecdf면 predicted_probability는 범위의 하한이다.
+                # 확률의 근거(paired_ecdf / marginal_ecdf / None). marginal_ecdf면 predicted_probability는 도착 범위의 가운데
+                # 값으로 센 확률이다(2026-11-29 전에 만든 표본은 하한).
                 "probability_source": detail.source if detail else None,
                 "probability_range": list(detail.probability_range) if detail and detail.probability_range else None,
                 "probability_sample_counts": dict(detail.sample_counts) if detail else {},

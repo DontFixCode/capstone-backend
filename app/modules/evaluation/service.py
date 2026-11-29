@@ -27,6 +27,7 @@ from app.modules.evaluation.probability import (
     estimate_journey_probability,
     estimate_transfer_probability,
     marginal_transfer_probability_bounds,
+    marginal_transfer_probability_estimate,
     select_error_pairs,
     select_joint_scenes,
     select_marginal_errors,
@@ -490,7 +491,9 @@ def _transfer_probability(
                                      reason_codes=(MARGINAL_ERROR_SAMPLES_INSUFFICIENT, *approximated))
         return detail, len(pairs), rejected
     lower, upper = marginal_transfer_probability_bounds(connection.slack_seconds, front_errors, next_errors)
-    detail = TransferProbability(probability=lower, source=MARGINAL_ECDF, probability_range=(lower, upper),
+    # 앱에는 확률 하나를 보여 준다. 도착 범위의 가운데 값으로 센 값이며 (하한, 상한)은 근거로 함께 남긴다.
+    estimate = marginal_transfer_probability_estimate(connection.slack_seconds, front_errors, next_errors)
+    detail = TransferProbability(probability=estimate, source=MARGINAL_ECDF, probability_range=(lower, upper),
                                  sample_counts=counts,
                                  reason_codes=(TRANSFER_PROBABILITY_BY_MARGINAL_ERRORS, *approximated))
     return detail, len(pairs), rejected

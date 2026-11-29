@@ -782,6 +782,18 @@ def _sid(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def proposed_route_view(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """대안 제안(proposedRoute). 저장 스냅샷을 그대로 내보내되, 환승 확률은 검색 후보와 같은 응답 필드로 바꾼다
+    (probabilityRange = [probability, probability], 실제 범위는 probabilityBounds, routing.views.probability_fields)."""
+    view = _camel(snapshot)
+    for transfer in (view.get("evaluation") or {}).get("transfers") or []:
+        if isinstance(transfer, dict):
+            transfer.update(route_views.probability_fields(transfer.get("probability"),
+                                                           transfer.get("probabilitySource"),
+                                                           transfer.get("probabilityRange")))
+    return view
+
+
 def selected_route_view(snapshot: dict[str, Any]) -> dict[str, Any]:
     pseudo_row = {**snapshot, "evaluation": snapshot.get("evaluation") or {}}
     return {
@@ -862,9 +874,10 @@ def transfer_results_view(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "snapshotKey": snap.get("snapshot_key"), "selectionVersion": snap.get("selection_version"),
             "transferIndex": snap.get("transfer_index"), "frontLegIndex": snap.get("front_leg_index"),
             "nextLegIndex": snap.get("next_leg_index"),
-            "prediction": {"probability": snap.get("predicted_probability"), "slackSeconds": snap.get("slack_seconds"),
-                           "probabilitySource": snap.get("probability_source"),
-                           "probabilityRange": snap.get("probability_range"),
+            "prediction": {**route_views.probability_fields(snap.get("predicted_probability"),
+                                                            snap.get("probability_source"),
+                                                            snap.get("probability_range")),
+                           "slackSeconds": snap.get("slack_seconds"),
                            "slackGrade": snap.get("slack_grade"), "slackEstimated": snap.get("slack_estimated"),
                            "connectionStatus": snap.get("connection_status"), "fixedAt": row["fixed_at"]},
             "result": None if found is None else {
@@ -886,7 +899,7 @@ def journey_view(journey: dict[str, Any], now: datetime) -> dict[str, Any]:
         "resultVersion": journey["result_version"],
         "selectedRoute": selected_route_view(journey["selected_snapshot"] or {}),
         # 대안 제안은 Phase 5 범위다.
-        "proposedRoute": None if journey.get("proposed_snapshot") is None else _camel(journey["proposed_snapshot"]),
+        "proposedRoute": None if journey.get("proposed_snapshot") is None else proposed_route_view(journey["proposed_snapshot"]),
         "guidance": guidance, "guidanceStatus": guidance_status,
         "currentProgress": progress_view(journey["current_progress"] or {}),
         "location": location_view(journey, now),
